@@ -5,8 +5,8 @@ requireLogin();
 $auction_id = intval($_GET['id'] ?? 0);
 $conn = getDBConnection();
 
-// Get auction details
-$stmt = $conn->prepare("SELECT a.*, p.name as product_name, p.description, p.image_url, p.merchant_price 
+// Get auction details with merchant info
+$stmt = $conn->prepare("SELECT a.*, p.name as product_name, p.description, p.image_url, p.merchant_price, p.merchant_id, p.admin_price 
                         FROM auctions a 
                         JOIN products p ON a.product_id = p.id 
                         WHERE a.id = ?");
@@ -15,6 +15,12 @@ $stmt->execute();
 $result = $stmt->get_result();
 $auction = $result->fetch_assoc();
 $stmt->close();
+
+// Check if current user is the merchant who owns this product
+$is_product_owner = false;
+if (getUserRole() === 'merchant' && $user_id == $auction['merchant_id']) {
+    $is_product_owner = true;
+}
 
 if (!$auction) {
     header('Location: index.php');
@@ -64,13 +70,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['place_bid'])) {
                 $conn->commit();
                 $bid_success = 'Bid placed successfully!';
                 
-                // Refresh auction data
-                $stmt = $conn->prepare("SELECT * FROM auctions WHERE id = ?");
+                // Refresh auction data with product info
+                $stmt = $conn->prepare("SELECT a.*, p.name as product_name, p.description, p.image_url, p.merchant_price, p.merchant_id, p.admin_price 
+                                        FROM auctions a 
+                                        JOIN products p ON a.product_id = p.id 
+                                        WHERE a.id = ?");
                 $stmt->bind_param("i", $auction_id);
                 $stmt->execute();
                 $result = $stmt->get_result();
                 $auction = $result->fetch_assoc();
                 $stmt->close();
+                
+                // Re-check if user is product owner
+                $is_product_owner = false;
+                if (getUserRole() === 'merchant' && $user_id == $auction['merchant_id']) {
+                    $is_product_owner = true;
+                }
             } catch (Exception $e) {
                 $conn->rollback();
                 $bid_error = 'Failed to place bid. Please try again.';
@@ -118,13 +133,30 @@ $stmt->close();
                 <p class="description"><?php echo nl2br(htmlspecialchars($auction['description'])); ?></p>
                 
                 <div class="auction-stats">
+                    <?php
+                    // Determine which price to show
+                    $display_current_price = $auction['current_price'];
+                    $display_starting_price = $auction['starting_price'];
+                    
+                    if ($is_product_owner) {
+                        // Merchant viewing their own product - show merchant_price
+                        $display_current_price = $auction['merchant_price'];
+                        $display_starting_price = $auction['merchant_price'];
+                    }
+                    ?>
                     <div class="stat-item">
                         <span class="stat-label">Current Bid:</span>
-                        <span class="stat-value">$<?php echo number_format($auction['current_price'], 2); ?></span>
+                        <span class="stat-value">$<?php echo number_format($display_current_price, 2); ?></span>
+                        <?php if ($is_product_owner): ?>
+                            <small style="display: block; color: #50c878; margin-top: 5px;">(Your Price)</small>
+                        <?php endif; ?>
                     </div>
                     <div class="stat-item">
                         <span class="stat-label">Starting Price:</span>
-                        <span class="stat-value">$<?php echo number_format($auction['starting_price'], 2); ?></span>
+                        <span class="stat-value">$<?php echo number_format($display_starting_price, 2); ?></span>
+                        <?php if ($is_product_owner): ?>
+                            <small style="display: block; color: #50c878; margin-top: 5px;">(Your Price)</small>
+                        <?php endif; ?>
                     </div>
                     <div class="stat-item">
                         <span class="stat-label">Bid Increment:</span>
@@ -151,18 +183,24 @@ $stmt->close();
                                 <a href="user/subscription.php">Subscribe now</a>
                             </div>
                         <?php else: ?>
-                            <form method="POST" class="bid-form">
-                                <div class="form-group">
-                                    <label>Your Bid Amount</label>
-                                    <input type="number" name="bid_amount" 
-                                           step="0.01" 
-                                           min="<?php echo $auction['current_price'] + $auction['bid_increment']; ?>"
-                                           value="<?php echo $auction['current_price'] + $auction['bid_increment']; ?>"
-                                           required>
-                                    <small>Minimum bid: $<?php echo number_format($auction['current_price'] + $auction['bid_increment'], 2); ?></small>
+                            <?php if ($is_product_owner): ?>
+                                <div class="alert alert-info">
+                                    This is your product. You cannot bid on your own product.
                                 </div>
-                                <button type="submit" name="place_bid" class="btn btn-primary">Place Bid</button>
-                            </form>
+                            <?php else: ?>
+                                <form method="POST" class="bid-form">
+                                    <div class="form-group">
+                                        <label>Your Bid Amount</label>
+                                        <input type="number" name="bid_amount" 
+                                               step="0.01" 
+                                               min="<?php echo $auction['current_price'] + $auction['bid_increment']; ?>"
+                                               value="<?php echo $auction['current_price'] + $auction['bid_increment']; ?>"
+                                               required>
+                                        <small>Minimum bid: $<?php echo number_format($auction['current_price'] + $auction['bid_increment'], 2); ?></small>
+                                    </div>
+                                    <button type="submit" name="place_bid" class="btn btn-primary">Place Bid</button>
+                                </form>
+                            <?php endif; ?>
                         <?php endif; ?>
                     </div>
                 <?php else: ?>

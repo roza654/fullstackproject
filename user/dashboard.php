@@ -30,8 +30,8 @@ $stmt->execute();
 $bids_result = $stmt->get_result();
 $stmt->close();
 
-// Get active auctions
-$auctions_query = "SELECT a.*, p.name as product_name, p.image_url
+// Get active auctions with merchant info
+$auctions_query = "SELECT a.*, p.name as product_name, p.image_url, p.merchant_id, p.merchant_price, p.admin_price
                     FROM auctions a
                     JOIN products p ON a.product_id = p.id
                     WHERE a.status = 'active'
@@ -123,7 +123,14 @@ $auctions_result = $conn->query($auctions_query);
                                 <?php endif; ?>
                                 <div class="auction-item-info">
                                     <h3><?php echo htmlspecialchars($auction['product_name']); ?></h3>
-                                    <p>Current Bid: $<?php echo number_format($auction['current_price'], 2); ?></p>
+                                    <?php
+                                    // Show merchant_price only to the product owner merchant, otherwise show current_price
+                                    $display_price = $auction['current_price'];
+                                    if (getUserRole() === 'merchant' && $user_id == $auction['merchant_id']) {
+                                        $display_price = $auction['merchant_price'];
+                                    }
+                                    ?>
+                                    <p>Current Bid: $<?php echo number_format($display_price, 2); ?></p>
                                     <a href="../auction.php?id=<?php echo $auction['id']; ?>" class="btn btn-primary btn-sm">View</a>
                                 </div>
                             </div>
